@@ -4,16 +4,19 @@ import dev.jolt.env.PythonEnvironment;
 import dev.jolt.installer.DownloadEngine.UnpackedPackage;
 import dev.jolt.installer.EnvironmentManager.InstalledDist;
 import dev.jolt.net.PyPIClient;
-import java.util.HashSet;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -21,6 +24,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class WheelInstaller {
+
+    private record LinkOp(Path source, Path target, boolean markExecutable) {}
+
+    private record StagedWheel(
+            Path distInfoDirInCache,
+            Path targetDistInfo,
+            boolean isExplicitlyRequested
+    ) {}
 
     private WheelInstaller() {}
 
@@ -66,24 +77,29 @@ public final class WheelInstaller {
             EnvironmentManager.uninstallPackages(env, toReplace, true);
         }
 
-        int ioThreads = Math.min(4, toInstall.size());
-        try (InstallTransaction tx = new InstallTransaction();
-             ExecutorService pool = Executors.newFixedThreadPool(ioThreads)) {
+        int workerThreads = Math.min(16, Math.max(4, Runtime.getRuntime().availableProcessors() * 2));
 
-            List<CompletableFuture<Void>> tasks = new ArrayList<>(toInstall.size());
+        try (InstallTransaction tx = new InstallTransaction();
+             ExecutorService filePool = Executors.newFixedThreadPool(workerThreads)) {
+
+            // Phase A: Walk all wheels with zero extra stat calls, pre-create dirs, and flatten file ops
+            List<LinkOp> allOps = new ArrayList<>(1024);
+            List<StagedWheel> stagedWheels = new ArrayList<>(toInstall.size());
+
             for (UnpackedPackage pkg : toInstall) {
                 boolean requested = explicitlyRequestedNames.contains(pkg.resolved().name());
-                tasks.add(CompletableFuture.runAsync(() -> {
-                    try {
-                        installSingleWheel(pkg.unpackedWheelDir(), env, requested, tx);
-                    } catch (IOException e) {
-                        throw new RuntimeException("Failed to install " + pkg.resolved().name(), e);
-                    }
-                }, pool));
+                StagedWheel staged = collectWheelOps(pkg.unpackedWheelDir(), env, requested, tx, allOps);
+                if (staged != null) {
+                    stagedWheels.add(staged);
+                }
             }
 
-            for (CompletableFuture<Void> t : tasks) {
-                t.join();
+            // Phase B: Execute all file hardlinks/copies in parallel slices across all CPU cores
+            executeLinkOpsParallel(allOps, tx, filePool, workerThreads);
+
+            // Phase C: Write INSTALLER, REQUESTED, console_scripts, and RECORD per wheel
+            for (StagedWheel sw : stagedWheels) {
+                finalizeDistInfo(sw, env, tx);
             }
 
             tx.commit();
@@ -96,6 +112,83 @@ public final class WheelInstaller {
             PythonEnvironment env,
             boolean isExplicitlyRequested,
             InstallTransaction tx) throws IOException {
+
+        List<LinkOp> ops = new ArrayList<>(256);
+        StagedWheel staged = collectWheelOps(unpackedWheelDir, env, isExplicitlyRequested, tx, ops);
+
+        for (LinkOp op : ops) {
+            tx.linkOrCopyFileFast(op.source(), op.target());
+            if (op.markExecutable()) {
+                ScriptWriter.makeExecutablePosix(op.target());
+            }
+        }
+
+        if (staged != null) {
+            finalizeDistInfo(staged, env, tx);
+        }
+    }
+
+    private static void executeLinkOpsParallel(
+            List<LinkOp> ops,
+            InstallTransaction tx,
+            ExecutorService pool,
+            int workerThreads) throws IOException {
+
+        int total = ops.size();
+        if (total == 0) return;
+
+        if (total < 64 || workerThreads <= 1) {
+            for (LinkOp op : ops) {
+                tx.linkOrCopyFileFast(op.source(), op.target());
+                if (op.markExecutable()) {
+                    ScriptWriter.makeExecutablePosix(op.target());
+                }
+            }
+            return;
+        }
+
+        int sliceCount = Math.min(workerThreads, (total + 31) / 32);
+        int sliceSize = (total + sliceCount - 1) / sliceCount;
+        List<CompletableFuture<Void>> futures = new ArrayList<>(sliceCount);
+
+        for (int s = 0; s < sliceCount; s++) {
+            final int start = s * sliceSize;
+            final int end = Math.min(total, start + sliceSize);
+            if (start >= end) break;
+
+            futures.add(CompletableFuture.runAsync(() -> {
+                try {
+                    for (int i = start; i < end; i++) {
+                        LinkOp op = ops.get(i);
+                        tx.linkOrCopyFileFast(op.source(), op.target());
+                        if (op.markExecutable()) {
+                            ScriptWriter.makeExecutablePosix(op.target());
+                        }
+                    }
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
+                }
+            }, pool));
+        }
+
+        try {
+            for (CompletableFuture<Void> f : futures) {
+                f.join();
+            }
+        } catch (RuntimeException e) {
+            if (e.getCause() instanceof IOException ioe) {
+                throw ioe;
+            }
+            throw e;
+        }
+    }
+
+    private static StagedWheel collectWheelOps(
+            Path unpackedWheelDir,
+            PythonEnvironment env,
+            boolean isExplicitlyRequested,
+            InstallTransaction tx,
+            List<LinkOp> outOps) throws IOException {
 
         Path distInfoDirInCache = null;
         Path dataDirInCache = null;
@@ -110,13 +203,13 @@ public final class WheelInstaller {
                 } else if (name.endsWith(".data") && Files.isDirectory(entry)) {
                     dataDirInCache = entry;
                 } else {
-                    linkTreeRecursive(entry, env.sitePackagesDir().resolve(name), tx, false);
+                    collectTreeOps(entry, env.sitePackagesDir().resolve(name), tx, false, outOps);
                 }
             }
         }
 
         if (dataDirInCache != null) {
-            installDataDirectory(dataDirInCache, env, tx);
+            collectDataDirOps(dataDirInCache, env, tx, outOps);
         }
 
         if (distInfoDirInCache != null) {
@@ -130,87 +223,99 @@ public final class WheelInstaller {
                     if ("RECORD".equals(fileName) || "INSTALLER".equals(fileName) || "REQUESTED".equals(fileName)) {
                         continue;
                     }
-                    if (Files.isDirectory(entry)) {
-                        linkTreeRecursive(entry, targetDistInfo.resolve(fileName), tx, false);
-                    } else {
-                        tx.linkOrCopyFile(entry, targetDistInfo.resolve(fileName));
-                    }
+                    collectTreeOps(entry, targetDistInfo.resolve(fileName), tx, false, outOps);
                 }
             }
-
-            Path installerFile = targetDistInfo.resolve("INSTALLER");
-            byte[] installerBytes = "jolt\n".getBytes(StandardCharsets.UTF_8);
-            tx.writeNewFile(installerFile, installerBytes);
-
-            Path requestedFile = null;
-            if (isExplicitlyRequested) {
-                requestedFile = targetDistInfo.resolve("REQUESTED");
-                tx.writeNewFile(requestedFile, new byte[0]);
-            }
-
-            List<Path> generatedScripts = ScriptWriter.installEntryPoints(distInfoDirInCache, env, tx);
-
-            writeUpdatedRecord(distInfoDirInCache, targetDistInfo, env.sitePackagesDir(),
-                    installerFile, installerBytes, requestedFile, generatedScripts, tx);
+            return new StagedWheel(distInfoDirInCache, targetDistInfo, isExplicitlyRequested);
         }
+        return null;
     }
 
-    private static void installDataDirectory(
-            Path dataDirInCache,
+    private static void finalizeDistInfo(
+            StagedWheel sw,
             PythonEnvironment env,
             InstallTransaction tx) throws IOException {
+
+        Path installerFile = sw.targetDistInfo().resolve("INSTALLER");
+        byte[] installerBytes = "jolt\n".getBytes(StandardCharsets.UTF_8);
+        tx.writeNewFile(installerFile, installerBytes);
+
+        Path requestedFile = null;
+        if (sw.isExplicitlyRequested()) {
+            requestedFile = sw.targetDistInfo().resolve("REQUESTED");
+            tx.writeNewFile(requestedFile, new byte[0]);
+        }
+
+        List<Path> generatedScripts = ScriptWriter.installEntryPoints(sw.distInfoDirInCache(), env, tx);
+
+        writeUpdatedRecord(sw.distInfoDirInCache(), sw.targetDistInfo(), env.sitePackagesDir(),
+                installerFile, installerBytes, requestedFile, generatedScripts, tx);
+    }
+
+    private static void collectDataDirOps(
+            Path dataDirInCache,
+            PythonEnvironment env,
+            InstallTransaction tx,
+            List<LinkOp> outOps) throws IOException {
 
         try (DirectoryStream<Path> subDirs = Files.newDirectoryStream(dataDirInCache)) {
             for (Path sub : subDirs) {
                 if (!Files.isDirectory(sub)) continue;
                 String scheme = sub.getFileName().toString();
                 switch (scheme) {
-                    case "purelib", "platlib" -> copyChildrenInto(sub, env.sitePackagesDir(), tx, false);
-                    case "scripts" -> copyChildrenInto(sub, env.scriptsDir(), tx, !env.isWindows());
-                    case "data" -> copyChildrenInto(sub, env.rootDir(), tx, false);
-                    case "headers" -> {
-                        Path includeDir = env.rootDir().resolve("include");
-                        copyChildrenInto(sub, includeDir, tx, false);
-                    }
-                    default -> copyChildrenInto(sub, env.sitePackagesDir(), tx, false);
+                    case "purelib", "platlib" -> collectChildrenOps(sub, env.sitePackagesDir(), tx, false, outOps);
+                    case "scripts" -> collectChildrenOps(sub, env.scriptsDir(), tx, !env.isWindows(), outOps);
+                    case "data" -> collectChildrenOps(sub, env.rootDir(), tx, false, outOps);
+                    case "headers" -> collectChildrenOps(sub, env.rootDir().resolve("include"), tx, false, outOps);
+                    default -> collectChildrenOps(sub, env.sitePackagesDir(), tx, false, outOps);
                 }
             }
         }
     }
 
-    private static void copyChildrenInto(
+    private static void collectChildrenOps(
             Path sourceDir,
             Path destDir,
             InstallTransaction tx,
-            boolean markExecutable) throws IOException {
+            boolean markExecutable,
+            List<LinkOp> outOps) throws IOException {
 
         try (DirectoryStream<Path> children = Files.newDirectoryStream(sourceDir)) {
             for (Path child : children) {
-                Path target = destDir.resolve(child.getFileName().toString());
-                linkTreeRecursive(child, target, tx, markExecutable);
+                collectTreeOps(child, destDir.resolve(child.getFileName().toString()), tx, markExecutable, outOps);
             }
         }
     }
 
-    private static void linkTreeRecursive(
-            Path source,
-            Path target,
+    private static void collectTreeOps(
+            Path sourceRoot,
+            Path targetRoot,
             InstallTransaction tx,
-            boolean markExecutable) throws IOException {
+            boolean markExecutable,
+            List<LinkOp> outOps) throws IOException {
 
-        if (Files.isDirectory(source)) {
-            tx.ensureDirectory(target);
-            try (DirectoryStream<Path> entries = Files.newDirectoryStream(source)) {
-                for (Path entry : entries) {
-                    linkTreeRecursive(entry, target.resolve(entry.getFileName().toString()), tx, markExecutable);
-                }
-            }
-        } else {
-            tx.linkOrCopyFile(source, target);
-            if (markExecutable) {
-                ScriptWriter.makeExecutablePosix(target);
-            }
+        if (!Files.isDirectory(sourceRoot)) {
+            tx.ensureDirectory(targetRoot.getParent());
+            outOps.add(new LinkOp(sourceRoot, targetRoot, markExecutable));
+            return;
         }
+
+        Files.walkFileTree(sourceRoot, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
+                Path rel = sourceRoot.relativize(dir);
+                Path targetDir = rel.toString().isEmpty() ? targetRoot : targetRoot.resolve(rel);
+                tx.ensureDirectory(targetDir);
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                Path rel = sourceRoot.relativize(file);
+                outOps.add(new LinkOp(file, targetRoot.resolve(rel), markExecutable));
+                return FileVisitResult.CONTINUE;
+            }
+        });
     }
 
     private static void writeUpdatedRecord(
