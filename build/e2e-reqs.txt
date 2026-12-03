@@ -1,0 +1,4 @@
+# Sample project requirements.txt (pip & uv compatible)
+requests>=2.31.0 # HTTP client library
+idna>=3.0 \
+    --hash=sha256:placeholder_ignored_gracefully
