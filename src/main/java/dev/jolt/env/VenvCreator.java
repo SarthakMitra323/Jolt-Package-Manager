@@ -74,14 +74,98 @@ public final class VenvCreator {
         Files.writeString(root.resolve("pyvenv.cfg"), cfg, StandardCharsets.UTF_8);
 
         // Write fast activation scripts
+        String promptName = root.getFileName() != null ? root.getFileName().toString() : "venv";
+        String rootStr = root.toAbsolutePath().toString();
+        String psRoot = rootStr.replace("'", "''");
+        String psPrompt = promptName.replace("'", "''");
+
         if (isWin) {
-            String bat = "@echo off\r\nset \"VIRTUAL_ENV=" + root + "\"\r\nset \"PATH=%VIRTUAL_ENV%\\Scripts;%PATH%\"\r\n";
+            String bat = "@echo off\r\n"
+                    + "if defined _OLD_VIRTUAL_PROMPT set \"PROMPT=%_OLD_VIRTUAL_PROMPT%\"\r\n"
+                    + "if defined _OLD_VIRTUAL_PATH set \"PATH=%_OLD_VIRTUAL_PATH%\"\r\n"
+                    + "set \"VIRTUAL_ENV=" + rootStr + "\"\r\n"
+                    + "set \"VIRTUAL_ENV_PROMPT=" + promptName + "\"\r\n"
+                    + "if not defined PROMPT set \"PROMPT=$P$G\"\r\n"
+                    + "set \"_OLD_VIRTUAL_PROMPT=%PROMPT%\"\r\n"
+                    + "if not defined VIRTUAL_ENV_DISABLE_PROMPT set \"PROMPT=(" + promptName + ") %PROMPT%\"\r\n"
+                    + "set \"_OLD_VIRTUAL_PATH=%PATH%\"\r\n"
+                    + "set \"PATH=%VIRTUAL_ENV%\\Scripts;%PATH%\"\r\n";
             Files.writeString(scriptsDir.resolve("activate.bat"), bat, StandardCharsets.UTF_8);
 
-            String ps1 = "$env:VIRTUAL_ENV = \"" + root + "\"\r\n$env:PATH = \"$env:VIRTUAL_ENV\\Scripts;\" + $env:PATH\r\n";
+            String deactivateBat = "@echo off\r\n"
+                    + "if defined _OLD_VIRTUAL_PROMPT (\r\n"
+                    + "    set \"PROMPT=%_OLD_VIRTUAL_PROMPT%\"\r\n"
+                    + "    set \"_OLD_VIRTUAL_PROMPT=\"\r\n"
+                    + ")\r\n"
+                    + "if defined _OLD_VIRTUAL_PATH (\r\n"
+                    + "    set \"PATH=%_OLD_VIRTUAL_PATH%\"\r\n"
+                    + "    set \"_OLD_VIRTUAL_PATH=\"\r\n"
+                    + ")\r\n"
+                    + "set \"VIRTUAL_ENV=\"\r\n"
+                    + "set \"VIRTUAL_ENV_PROMPT=\"\r\n";
+            Files.writeString(scriptsDir.resolve("deactivate.bat"), deactivateBat, StandardCharsets.UTF_8);
+
+            String ps1 = "function global:deactivate ([switch]$NonDestructive) {\r\n"
+                    + "    if (Test-Path -Path Function:_old_virtual_prompt) {\r\n"
+                    + "        $function:prompt = $function:_old_virtual_prompt\r\n"
+                    + "        Remove-Item -Path Function:_old_virtual_prompt\r\n"
+                    + "    }\r\n"
+                    + "    if (Test-Path -Path Env:_OLD_VIRTUAL_PATH) {\r\n"
+                    + "        $env:PATH = $env:_OLD_VIRTUAL_PATH\r\n"
+                    + "        Remove-Item -Path Env:_OLD_VIRTUAL_PATH\r\n"
+                    + "    }\r\n"
+                    + "    if (Test-Path -Path Env:VIRTUAL_ENV) {\r\n"
+                    + "        Remove-Item -Path Env:VIRTUAL_ENV\r\n"
+                    + "    }\r\n"
+                    + "    if (Test-Path -Path Env:VIRTUAL_ENV_PROMPT) {\r\n"
+                    + "        Remove-Item -Path Env:VIRTUAL_ENV_PROMPT\r\n"
+                    + "    }\r\n"
+                    + "    if (!$NonDestructive) {\r\n"
+                    + "        Remove-Item -Path Function:deactivate\r\n"
+                    + "    }\r\n"
+                    + "}\r\n\r\n"
+                    + "deactivate -NonDestructive\r\n"
+                    + "$env:VIRTUAL_ENV = '" + psRoot + "'\r\n"
+                    + "$env:VIRTUAL_ENV_PROMPT = '" + psPrompt + "'\r\n"
+                    + "$env:_OLD_VIRTUAL_PATH = $env:PATH\r\n"
+                    + "$env:PATH = \"$env:VIRTUAL_ENV\\Scripts;$env:PATH\"\r\n"
+                    + "if (!$env:VIRTUAL_ENV_DISABLE_PROMPT) {\r\n"
+                    + "    function global:_old_virtual_prompt { \"\" }\r\n"
+                    + "    $function:_old_virtual_prompt = $function:prompt\r\n"
+                    + "    function global:prompt {\r\n"
+                    + "        Write-Host \"($env:VIRTUAL_ENV_PROMPT) \" -NoNewline\r\n"
+                    + "        & $function:_old_virtual_prompt\r\n"
+                    + "    }\r\n"
+                    + "}\r\n";
             Files.writeString(scriptsDir.resolve("Activate.ps1"), ps1, StandardCharsets.UTF_8);
         } else {
-            String sh = "export VIRTUAL_ENV=\"" + root + "\"\nexport PATH=\"$VIRTUAL_ENV/bin:$PATH\"\n";
+            String sh = "deactivate () {\n"
+                    + "    if [ -n \"${_OLD_VIRTUAL_PATH:-}\" ]; then\n"
+                    + "        PATH=\"${_OLD_VIRTUAL_PATH}\"\n"
+                    + "        export PATH\n"
+                    + "        unset _OLD_VIRTUAL_PATH\n"
+                    + "    fi\n"
+                    + "    if [ -n \"${_OLD_VIRTUAL_PS1:-}\" ]; then\n"
+                    + "        PS1=\"${_OLD_VIRTUAL_PS1}\"\n"
+                    + "        export PS1\n"
+                    + "        unset _OLD_VIRTUAL_PS1\n"
+                    + "    fi\n"
+                    + "    unset VIRTUAL_ENV\n"
+                    + "    unset VIRTUAL_ENV_PROMPT\n"
+                    + "    if [ ! \"${1:-}\" = \"nondestructive\" ]; then\n"
+                    + "        unset -f deactivate\n"
+                    + "    fi\n"
+                    + "}\n"
+                    + "deactivate nondestructive\n"
+                    + "export VIRTUAL_ENV=\"" + rootStr + "\"\n"
+                    + "export VIRTUAL_ENV_PROMPT=\"" + promptName + "\"\n"
+                    + "_OLD_VIRTUAL_PATH=\"$PATH\"\n"
+                    + "export PATH=\"$VIRTUAL_ENV/bin:$PATH\"\n"
+                    + "if [ -z \"${VIRTUAL_ENV_DISABLE_PROMPT:-}\" ]; then\n"
+                    + "    _OLD_VIRTUAL_PS1=\"${PS1:-}\"\n"
+                    + "    PS1=\"(" + promptName + ") ${PS1:-}\"\n"
+                    + "    export PS1\n"
+                    + "fi\n";
             Files.writeString(scriptsDir.resolve("activate"), sh, StandardCharsets.UTF_8);
         }
 
