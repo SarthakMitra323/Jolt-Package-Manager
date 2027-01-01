@@ -35,7 +35,7 @@ public final class InstallerSafetyTest {
 
     public static void main(String[] args) throws Exception {
         int passed = 0;
-        int total = 6;
+        int total = 7;
 
         passed += runCase("1. PEP 420 namespace package shared-dir safety", InstallerSafetyTest::testNamespacePackageSafety) ? 1 : 0;
         passed += runCase("2. __pycache__ bytecode cleanup on uninstall", InstallerSafetyTest::testPycacheCleanup) ? 1 : 0;
@@ -43,6 +43,7 @@ public final class InstallerSafetyTest {
         passed += runCase("4. Zip-Slip path traversal guard in StreamingUnpacker", InstallerSafetyTest::testZipSlipGuard) ? 1 : 0;
         passed += runCase("5. Mid-batch install failure preserves existing env & rolls back", InstallerSafetyTest::testMidBatchRollback) ? 1 : 0;
         passed += runCase("6. Package upgrade (1.0.0 -> 2.0.0) leaves no duplicate dist-info", InstallerSafetyTest::testUpgradeNoDuplicateDistInfo) ? 1 : 0;
+        passed += runCase("7. Parallel ZipFile unpack: multi-core extract, SHA-256 & Zip-Slip", InstallerSafetyTest::testParallelWheelFileUnpackSafety) ? 1 : 0;
 
         int failed = total - passed;
         System.out.printf("%nInstallerSafetyTest summary: %d passed, %d failed%n", passed, failed);
@@ -257,6 +258,77 @@ public final class InstallerSafetyTest {
         }
     }
 
+    // -------------------------------------------------------------------------
+    // TEST 7: Parallel ZipFile unpack (large-wheel path) safety & integrity
+    // -------------------------------------------------------------------------
+    private static void testParallelWheelFileUnpackSafety() throws Exception {
+        Path sandbox = Files.createTempDirectory("jolt-safety-par-");
+        try {
+            StreamingUnpacker unpacker = new StreamingUnpacker(sandbox.resolve("cache"));
+
+            // 7a. Multi-core parallel extraction across 64 files in 8 subdirectories
+            Map<String, String> files = new LinkedHashMap<>();
+            for (int i = 0; i < 64; i++) {
+                String path = "bigpkg/sub_" + (i % 8) + "/mod_" + i + ".py";
+                files.put(path, "VALUE = " + i + "\n");
+            }
+            BuiltWheel bigWheel = buildWheel("big-parallel", "1.0.0", files);
+            Path wheelFile = sandbox.resolve("big_parallel-1.0.0-py3-none-any.whl");
+            Files.write(wheelFile, bigWheel.bytes());
+
+            Path extractedDir = unpacker.unpackWheelFileAndVerify(wheelFile, bigWheel.sha256());
+            assertTrue(Files.isRegularFile(extractedDir.resolve(".complete")),
+                    "Parallel unpack must write .complete marker");
+            assertTrue(extractedDir.equals(unpacker.getCachedWheelDir(bigWheel.sha256())),
+                    "Parallel unpack result must be retrievable via getCachedWheelDir");
+
+            for (int i = 0; i < 64; i++) {
+                Path f = extractedDir.resolve("bigpkg/sub_" + (i % 8) + "/mod_" + i + ".py");
+                assertTrue(Files.isRegularFile(f), "Missing parallel-extracted file: " + f);
+                String content = Files.readString(f, StandardCharsets.UTF_8);
+                assertTrue(("VALUE = " + i + "\n").equals(content),
+                        "Corrupted content in parallel-extracted file: " + f);
+            }
+
+            // 7b. SHA-256 mismatch rejection
+            String wrongSha = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+            boolean shaThrew = false;
+            try {
+                unpacker.unpackWheelFileAndVerify(wheelFile, wrongSha);
+            } catch (IOException | SecurityException expected) {
+                shaThrew = true;
+            }
+            assertTrue(shaThrew, "unpackWheelFileAndVerify MUST throw on SHA-256 mismatch");
+            assertTrue(unpacker.getCachedWheelDir(wrongSha) == null,
+                    "Mismatched wheel must NOT remain in cache");
+
+            // 7c. Zip-Slip path traversal guard in central directory scan
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            try (ZipOutputStream zos = new ZipOutputStream(baos)) {
+                zos.putNextEntry(new ZipEntry("../../evil_parallel_escape.txt"));
+                zos.write("pwned".getBytes(StandardCharsets.UTF_8));
+                zos.closeEntry();
+            }
+            byte[] evilBytes = baos.toByteArray();
+            String evilSha = sha256Hex(evilBytes);
+            Path evilWheel = sandbox.resolve("evil_parallel.whl");
+            Files.write(evilWheel, evilBytes);
+
+            boolean slipThrew = false;
+            try {
+                unpacker.unpackWheelFileAndVerify(evilWheel, evilSha);
+            } catch (IOException | SecurityException expected) {
+                slipThrew = true;
+            }
+            assertTrue(slipThrew, "unpackWheelFileAndVerify MUST reject '../' Zip-Slip paths");
+            assertTrue(!Files.exists(sandbox.resolve("evil_parallel_escape.txt")),
+                    "evil_parallel_escape.txt must NOT be written outside cache");
+            assertTrue(unpacker.getCachedWheelDir(evilSha) == null,
+                    "Zip-Slip wheel must NOT be committed to cache");
+        } finally {
+            StreamingUnpacker.deleteRecursively(sandbox);
+        }
+    }
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------

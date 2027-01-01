@@ -108,7 +108,7 @@ public final class DownloadEngine implements AutoCloseable {
             for (int attempt = 1; attempt <= maxAttempts; attempt++) {
                 try {
                     HttpRequest req = HttpRequest.newBuilder(URI.create(artifact.url()))
-                            .header("User-Agent", "jolt/1.0.1 (GraalVM-Native; ParallelUnpacker)")
+                            .header("User-Agent", "jolt/1.0.4 (GraalVM-Native; ParallelUnpacker)")
                             .timeout(Duration.ofMinutes(5))
                             .GET()
                             .build();
@@ -209,7 +209,7 @@ public final class DownloadEngine implements AutoCloseable {
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
                 HttpRequest req = HttpRequest.newBuilder(uri)
-                        .header("User-Agent", "jolt/1.0.1 (GraalVM-Native; ParallelRange)")
+                        .header("User-Agent", "jolt/1.0.4 (GraalVM-Native; ParallelRange)")
                         .header("Range", "bytes=" + start + "-" + end)
                         .timeout(Duration.ofMinutes(3))
                         .GET()
