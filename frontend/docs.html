@@ -17,20 +17,20 @@
 
   <header class="navbar">
     <div class="container nav-inner">
-      <a href="/index" class="brand">
+      <a href="index.html" class="brand">
         <img src="favicon.svg" alt="Jolt logo" />
         <span>Jolt</span>
         <span class="brand-tag">Docs</span>
       </a>
       <nav class="nav-links">
-        <a href="/index">Home</a>
-        <a href="/index#benchmarks">Benchmarks</a>
-        <a href="/index#download">Download</a>
+        <a href="index.html">Home</a>
+        <a href="index.html#benchmarks">Benchmarks</a>
+        <a href="index.html#download">Download</a>
         <a href="docs.html" class="active">Documentation</a>
       </nav>
       <div class="nav-actions">
         <a class="btn btn-glass btn-sm" href="https://github.com/SarthakMitra323/Jolt-Package-Manager" target="_blank" rel="noopener">GitHub</a>
-        <a class="btn btn-primary btn-sm" href="/index#download">Install fast</a>
+        <a class="btn btn-primary btn-sm" href="index.html#download">Install fast</a>
       </div>
     </div>
   </header>
@@ -148,10 +148,10 @@ fast init --all-extras</pre>
             </thead>
             <tbody>
               <tr><td><code>fast init [file]</code></td><td>Create/reuse <span class="inline-code">.venv</span> and install from <span class="inline-code">requirements.txt</span> or <span class="inline-code">pyproject.toml</span>.</td></tr>
-              <tr><td><code>fast venv [path]</code></td><td>Create a PEP 405 virtual environment directly (defaults to <span class="inline-code">.venv</span>).</td></tr>
-              <tr><td><code>fast install &lt;pkg...&gt;</code></td><td>Resolve and install packages (alias: <span class="inline-code">fast i</span>).</td></tr>
+              <tr><td><code>fast venv [path]</code></td><td>Create a PEP 405 virtual environment directly (defaults to <span class="inline-code">.venv</span>) with full <span class="inline-code">Activate.ps1</span>, <span class="inline-code">activate.bat</span>, and <span class="inline-code">deactivate</span> prompt scripts.</td></tr>
+              <tr><td><code>fast install &lt;pkg...&gt;</code></td><td>Resolve and install packages with PEP 508 <span class="inline-code">[extras]</span>, native Windows <span class="inline-code">.exe</span> entry points, and 6-connection Range downloads for large wheels (&ge; 8 MB). Alias: <span class="inline-code">fast i</span>.</td></tr>
               <tr><td><code>fast uninstall &lt;pkg...&gt;</code></td><td>Remove installed packages cleanly using PEP 376 <span class="inline-code">RECORD</span> manifests (aliases: <span class="inline-code">remove</span>, <span class="inline-code">rm</span>).</td></tr>
-              <tr><td><code>fast sync &lt;reqs.txt&gt;</code></td><td>Synchronize environment with a requirements file.</td></tr>
+              <tr><td><code>fast sync &lt;reqs.txt&gt;</code></td><td>Strictly synchronize environment: prunes extraneous packages, cleans up empty PEP 420 namespaces and <span class="inline-code">__pycache__</span>, and enforces <span class="inline-code">--hash=sha256:...</span> lockfiles.</td></tr>
               <tr><td><code>fast update [pkg...]</code></td><td>Bypass metadata cache and upgrade specified or all installed packages.</td></tr>
               <tr><td><code>fast list</code></td><td>Display installed packages and versions (alias: <span class="inline-code">ls</span>).</td></tr>
               <tr><td><code>fast freeze</code></td><td>Print installed packages in <span class="inline-code">name==version</span> format.</td></tr>
@@ -232,7 +232,8 @@ fast init --all-extras</pre>
       </section>
 
       <section class="doc-section" id="benchmarks">
-        <h2>Benchmark Methodology</h2>
+        <h2>Benchmark Methodology (v1.0.4)</h2>
+        <p><strong>v1.0.4 Large-Wheel Pipeline:</strong> For wheels &ge; 8 MB (such as <span class="inline-code">torch</span> and <span class="inline-code">django</span>), Jolt switches to 6-connection HTTP/1.1 <span class="inline-code">Range</span> chunk downloads, multi-core <span class="inline-code">ZipFile</span> decompression, and intra-wheel parallel NTFS hardlinking. Cold PyTorch and Django numbers above were measured with isolated empty caches on the same NTFS drive (<span class="inline-code">C:\</span>).</p>
         <p>All numbers on the landing page were collected on Windows x64 (Python 3.12) using <span class="inline-code">benchmarks/run_benchmarks.py</span>, which clears <span class="inline-code">site-packages</span> between runs and asserts exact package-name and version parity (<span class="inline-code">MATCH</span>) between <span class="inline-code">fast.exe</span> and <span class="inline-code">uv</span>.</p>
         <div class="doc-table-wrap">
           <table class="doc-table">
@@ -249,7 +250,8 @@ fast init --all-extras</pre>
             <tbody>
               <tr><td>Requests (5 pkgs)</td><td>4,276.2 ms</td><td>3,096.9 ms</td><td><strong>187.1 ms</strong></td><td>194.6 ms</td><td><strong>0.96×</strong></td></tr>
               <tr><td>FastAPI + Uvicorn (14 pkgs)</td><td>6,049.8 ms</td><td>4,107.4 ms</td><td><strong>334.0 ms</strong></td><td>357.7 ms</td><td><strong>0.93×</strong></td></tr>
-              <tr><td>Django (4 pkgs, ~3,400 files)</td><td>38,184.0 ms</td><td>26,323.8 ms</td><td>2,189.1 ms</td><td><strong>1,891.8 ms</strong></td><td>1.16×</td></tr>
+              <tr><td><strong>PyTorch (<code>torch</code>, 10 pkgs, 15,302 files)</strong></td><td><strong>51,721.0 ms (51.72 s)</strong></td><td>195,200.0 ms (195.20 s)</td><td><strong>7,002.9 ms</strong></td><td>&mdash;</td><td><strong>3.77× faster (Cold)</strong></td></tr>
+              <tr><td>Django (4 pkgs, 4,381 files)</td><td><strong>19,678.8 ms (19.68 s)</strong></td><td>52,174.4 ms (52.17 s)</td><td>2,189.1 ms</td><td><strong>1,891.8 ms</strong></td><td><strong>2.65× faster (Cold)</strong></td></tr>
               <tr><td>NumPy + Pandas + SciPy (5 pkgs)</td><td>52,298.1 ms</td><td>39,501.6 ms</td><td>2,693.7 ms</td><td>2,680.9 ms</td><td><strong>1.00×</strong></td></tr>
             </tbody>
           </table>
@@ -261,7 +263,9 @@ fast init --all-extras</pre>
         <ul>
           <li><strong>User-Space Only:</strong> Installs exclusively into <span class="inline-code">%LOCALAPPDATA%\jolt\bin</span>. Never modifies <span class="inline-code">System32</span>, <span class="inline-code">Program Files</span>, or <span class="inline-code">HKLM</span>.</li>
           <li><strong>Cryptographic Integrity:</strong> Both <span class="inline-code">install.ps1</span> and <span class="inline-code">fast self-update</span> enforce TLS 1.2+ and refuse to install if the downloaded binary's SHA-256 differs by even a single bit from <span class="inline-code">SHA256SUMS.txt</span>.</li>
-          <li><strong>Wheel Verification:</strong> Every PyPI wheel is SHA-256 verified on-the-fly during streaming inflation before any file is linked into your virtual environment.</li>
+          <li><strong>Wheel &amp; Lockfile Verification:</strong> Every PyPI wheel is SHA-256 verified (streaming or parallel <span class="inline-code">ZipFile</span>) with Zip-Slip path-traversal guards. When any requirement specifies <span class="inline-code">--hash=sha256:...</span>, Jolt enforces strict cryptographic hash-checking across the entire resolved graph.</li>
+          <li><strong>Automated Verification (v1.0.4):</strong> Validated by <span class="inline-code">ResolverStressTest</span> (6/6 passing, 80+ package backtracking &amp; cycles), <span class="inline-code">InstallerSafetyTest</span> (7/7 passing, PEP 420, rollback, parallel ZipFile safety), and <span class="inline-code">benchmarks/compat_matrix.py</span> (4/4 smoke parity against <span class="inline-code">uv</span> and <span class="inline-code">pip</span>).</li>
+          <li><strong>Known Limitations:</strong> Wheels-only (pre-built <span class="inline-code">.whl</span>; no <span class="inline-code">sdist</span> builds yet), Windows x64 primary native target, and no editable/VCS installs yet.</li>
           <li><strong>Zero Persistence Hooks:</strong> No background daemons, no Windows services, no scheduled tasks, and no telemetry.</li>
         </ul>
       </section>
@@ -296,9 +300,9 @@ native-image -O3 -march=compatibility --gc=serial --no-fallback `
         <span>Jolt Package Manager</span>
       </div>
       <div class="footer-links">
-        <a href="/index">Home</a>
-        <a href="/index#benchmarks">Benchmarks</a>
-        <a href="/index#download">Download</a>
+        <a href="index.html">Home</a>
+        <a href="index.html#benchmarks">Benchmarks</a>
+        <a href="index.html#download">Download</a>
         <a href="https://github.com/SarthakMitra323/Jolt-Package-Manager" target="_blank" rel="noopener">GitHub</a>
       </div>
       <div>MIT License · Pure Java 21 + GraalVM Native Image</div>

@@ -94,10 +94,10 @@
     ],
     update: [
       { cls: "t-cmd", text: "PS C:\\Users\\dev> fast self-update" },
-      { cls: "t-dim", text: "Checking GitHub Releases (SarthakMitra323/Jolt-Package-Manager) -> latest is v1.0.0" },
-      { cls: "t-cyan", text: "Downloading fast-windows-x64.exe (v1.0.0)..." },
+      { cls: "t-dim", text: "Checking GitHub Releases (SarthakMitra323/Jolt-Package-Manager) -> latest is v1.0.4" },
+      { cls: "t-cyan", text: "Downloading fast-windows-x64.exe (v1.0.4)..." },
       { cls: "t-dim", text: "Verified SHA-256: 9f4c8b...e21a04 (MATCH)" },
-      { cls: "t-accent", text: "Updated %LOCALAPPDATA%\\jolt\\bin\\fast.exe to v1.0.0" },
+      { cls: "t-accent", text: "Updated %LOCALAPPDATA%\\jolt\\bin\\fast.exe to v1.0.4" },
       { cls: "t-ok", text: "[OK] Completed in 612.40 ms" },
     ],
   };

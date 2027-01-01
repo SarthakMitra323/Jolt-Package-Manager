@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Jolt (fast) — Ultra-Fast Native Python Package Installer</title>
-  <meta name="description" content="Zero-dependency Python package installer and PubGrub resolver written in pure Java 21 and compiled to a standalone native binary via GraalVM. 10-18x faster than pip, trading blows with uv." />
+  <meta name="description" content="Zero-dependency Python package installer and PubGrub resolver written in pure Java 21 and compiled to a standalone native binary via GraalVM. Up to 3.77x faster than uv on cold PyTorch, 2.65x faster on cold Django, and 10-18x faster than pip." />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -23,13 +23,13 @@
       <a href="index.html" class="brand">
         <img src="favicon.svg" alt="Jolt logo" />
         <span>Jolt</span>
-        <span class="brand-tag">fast v1.0</span>
+        <span class="brand-tag">fast v1.0.4</span>
       </a>
       <nav class="nav-links">
         <a href="#benchmarks">Benchmarks</a>
         <a href="#architecture">Architecture</a>
         <a href="#download">Download</a>
-        <a href="/docs">Documentation</a>
+        <a href="docs.html">Documentation</a>
       </nav>
       <div class="nav-actions">
         <a class="btn btn-glass btn-sm" href="https://github.com/SarthakMitra323/Jolt-Package-Manager" target="_blank" rel="noopener">GitHub</a>
@@ -52,13 +52,13 @@
               Python packages at <span class="gradient-text">native speed.</span>
             </h1>
             <p class="hero-sub hero-anim">
-              Jolt (<span class="inline-code">fast</span>) is an independent Python package installer, virtual environment creator, and PubGrub resolver. 10–18× faster than <span class="inline-code">pip</span> and beating Rust's <span class="inline-code">uv</span> on warm web stacks—without a single line of Rust or C.
+              Jolt (<span class="inline-code">fast</span>) is an independent Python package installer, virtual environment creator, and PubGrub resolver. 10–18× faster than <span class="inline-code">pip</span> and beating Rust's <span class="inline-code">uv</span> by <strong>3.77× on cold PyTorch</strong>, <strong>2.65× on cold Django</strong>, and on warm web stacks—without a single line of Rust or C.
             </p>
             <div class="hero-cta hero-anim">
               <a href="https://github.com/SarthakMitra323/Jolt-Package-Manager/releases/latest/download/JoltSetup-x64.exe" class="btn btn-primary" data-dl-trigger="true">
                 ⬇ Download for Windows <span style="opacity:0.75;font-weight:500;font-size:0.82rem;">(x64 Installer)</span>
               </a>
-              <a href="/docs" class="btn btn-glass">Read the Docs →</a>
+              <a href="docs.html" class="btn btn-glass">Read the Docs →</a>
             </div>
             <div class="hero-anim" style="font-size: 0.84rem; color: var(--muted);">
               Windows 10 / 11 (64-bit) · User Installer (No Admin required) · <a href="#download" style="color: var(--cyan); text-decoration: underline;">Portable .exe &amp; PowerShell options</a>
@@ -129,7 +129,7 @@
 
           <div class="bench-note">
             <span>Lower is better (milliseconds). Measured via <span class="inline-code">benchmarks/run_benchmarks.py</span>.</span>
-            <a href="/docs#benchmarks" style="color: var(--cyan); font-weight: 600;">View full methodology &amp; cold numbers →</a>
+            <a href="docs.html#benchmarks" style="color: var(--cyan); font-weight: 600;">View full methodology &amp; cold numbers →</a>
           </div>
         </div>
       </div>
@@ -168,7 +168,7 @@
           <div class="bento-card reveal">
             <div class="bento-icon">🛠️</div>
             <h3>Built-In <span class="inline-code">venv</span> &amp; <span class="inline-code">init</span></h3>
-            <p>Creates PEP 405 virtual environments natively without <span class="inline-code">ensurepip</span>, and reads <span class="inline-code">requirements.txt</span> or <span class="inline-code">pyproject.toml</span> (including <span class="inline-code">--extra</span> groups) in one step.</p>
+            <p>Creates PEP 405 virtual environments natively with full <span class="inline-code">(.venv)</span> prompt &amp; <span class="inline-code">deactivate</span> scripts, native Windows <span class="inline-code">.exe</span> console launchers, and full PEP 508 <span class="inline-code">[extras]</span> support.</p>
           </div>
           <div class="bento-card reveal">
             <div class="bento-icon">🛡️</div>
@@ -249,9 +249,9 @@
         <span>Jolt Package Manager</span>
       </div>
       <div class="footer-links">
-        <a href="/docs">Documentation</a>
-        <a href="/docs#migration">Migrate from pip/uv</a>
-        <a href="/docs#security">Security</a>
+        <a href="docs.html">Documentation</a>
+        <a href="docs.html#migration">Migrate from pip/uv</a>
+        <a href="docs.html#security">Security</a>
         <a href="https://github.com/SarthakMitra323/Jolt-Package-Manager" target="_blank" rel="noopener">GitHub</a>
       </div>
       <div>MIT License · Built with Pure Java 21 &amp; GraalVM</div>

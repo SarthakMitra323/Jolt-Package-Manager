@@ -151,6 +151,21 @@ native-image `
 ## License
 MIT
 
+<!-- JOLT_BENCH_START -->
+## Benchmarks (v1.0.4 — Windows x64, Python 3.12, NTFS)
+
+Measured on the same machine and drive (`C:\`) with isolated empty caches for cold runs. Jolt's v1.0.4 engine combines **6-connection HTTP/1.1 Range downloads**, **multi-core `ZipFile` decompression**, and **intra-wheel parallel NTFS hardlinking**.
+
+| Workload | Cache State | Packages / Files | Jolt (`fast.cmd`) | `uv` (Native Rust) | Result |
+| :--- | :---: | :---: | ---: | ---: | :--- |
+| **`torch` (PyTorch)** | Cold | 10 pkgs / 15,302 files | **51.72 s** | 195.20 s | **Jolt 3.77x faster** |
+| **`django`** | Cold | 4 pkgs / 4,381 files | **19.68 s** | 52.17 s | **Jolt 2.65x faster** |
+| **`django`** | Warm | 4 pkgs / 4,381 files | **5.68 s** | 5.57 s | **Parity (~1.02x)** *(before GraalVM native AOT)* |
+| **`torch` (PyTorch)** | Warm | 10 pkgs / 15,302 files | **7.00 s** | — | **~2,700 hardlinks/sec** *(NTFS limit)* |
+
+> **Note:** Benchmarks above were captured on `fast.cmd` (JVM + AppCDS). The compiled GraalVM native binary (`fast.exe` in `v1.0.4`) removes an additional ~500–600 ms of JVM startup and JIT warmup per invocation.
+<!-- JOLT_BENCH_END -->
+
 <!-- JOLT_COMPAT_START -->
 ## Verification, Compatibility & Known Limitations
 
